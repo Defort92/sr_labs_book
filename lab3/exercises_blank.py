@@ -10,37 +10,14 @@ import torch.nn as nn
 import torchaudio
 from torch.utils.data import Dataset
 
-from constants import (
-    ATTENTION_HIDDEN_SIZE,
-    AUGMENTATION_MODE_COUNT,
-    AUGMENTATION_MUSIC,
-    AUGMENTATION_NOISE,
-    AUGMENTATION_NONE,
-    AUGMENTATION_REVERB,
-    AUGMENTATION_SPEECH,
-    ENCODER_ATTENTIVE_POOLING,
-    ENCODER_STATISTICAL_POOLING,
-    ERROR_AUGMENTATION_MODE,
-    ERROR_EMPTY_LOADER,
-    ERROR_INVALID_TRAINING_LINE,
-    ERROR_SCHEDULER_MODE,
-    ERROR_UNKNOWN_ENCODER,
-    FEATURE_EPSILON,
-    FFT_SIZE,
-    HOP_LENGTH,
-    MODEL_INITIALIZATION_MESSAGE,
-    NOISE_CATEGORY_MUSIC,
-    NOISE_CATEGORY_NOISE,
-    NOISE_CATEGORY_SPEECH,
-    SAMPLE_RATE,
-    SCHEDULER_STEP_EPOCH,
-    SCHEDULER_STEP_ITERATION,
-    STATISTICS_EPSILON,
-    TRAIN_BATCH_MESSAGE,
-    WINDOW_LENGTH,
-)
-from audio_data import AugmentWAV, loadWAV
-from preproc import PreEmphasis
+if __package__:
+    from . import constants
+    from .audio_data import AugmentWAV, loadWAV
+    from .preproc import PreEmphasis
+else:
+    import constants
+    from audio_data import AugmentWAV, loadWAV
+    from preproc import PreEmphasis
 
 
 def _parse_dataset_list(data_list, data_path):
@@ -50,7 +27,7 @@ def _parse_dataset_list(data_list, data_path):
         fields = raw_line.strip().split()
         if len(fields) != 2:
             raise ValueError(
-                ERROR_INVALID_TRAINING_LINE.format(line=raw_line.strip())
+                constants.ERROR_INVALID_TRAINING_LINE.format(line=raw_line.strip())
             )
         parsed_lines.append(fields)
 
@@ -97,27 +74,27 @@ class train_dataset_loader(Dataset):
         )
 
         if self.augment:
-            augmentation_mode = random.randrange(AUGMENTATION_MODE_COUNT)
-            if augmentation_mode == AUGMENTATION_REVERB:
+            augmentation_mode = random.randrange(constants.AUGMENTATION_MODE_COUNT)
+            if augmentation_mode == constants.AUGMENTATION_REVERB:
                 audio = self.augment_wav.reverberate(audio)
-            elif augmentation_mode == AUGMENTATION_MUSIC:
+            elif augmentation_mode == constants.AUGMENTATION_MUSIC:
                 audio = self.augment_wav.additive_noise(
-                    NOISE_CATEGORY_MUSIC,
+                    constants.NOISE_CATEGORY_MUSIC,
                     audio,
                 )
-            elif augmentation_mode == AUGMENTATION_SPEECH:
+            elif augmentation_mode == constants.AUGMENTATION_SPEECH:
                 audio = self.augment_wav.additive_noise(
-                    NOISE_CATEGORY_SPEECH,
+                    constants.NOISE_CATEGORY_SPEECH,
                     audio,
                 )
-            elif augmentation_mode == AUGMENTATION_NOISE:
+            elif augmentation_mode == constants.AUGMENTATION_NOISE:
                 audio = self.augment_wav.additive_noise(
-                    NOISE_CATEGORY_NOISE,
+                    constants.NOISE_CATEGORY_NOISE,
                     audio,
                 )
-            elif augmentation_mode != AUGMENTATION_NONE:
+            elif augmentation_mode != constants.AUGMENTATION_NONE:
                 raise RuntimeError(
-                    ERROR_AUGMENTATION_MODE.format(mode=augmentation_mode)
+                    constants.ERROR_AUGMENTATION_MODE.format(mode=augmentation_mode)
                 )
 
         return torch.as_tensor(audio, dtype=torch.float32), self.data_label[index]
@@ -172,25 +149,25 @@ class ResNet(nn.Module):
         activation,
         num_filters,
         nOut,
-        encoder_type=ENCODER_STATISTICAL_POOLING,
+        encoder_type=constants.ENCODER_STATISTICAL_POOLING,
         n_mels=64,
         log_input=True,
         **kwargs,
     ):
         super().__init__()
         print(
-            MODEL_INITIALIZATION_MESSAGE.format(
+            constants.MODEL_INITIALIZATION_MESSAGE.format(
                 embedding_size=nOut,
                 encoder_type=encoder_type,
             )
         )
 
         if encoder_type not in {
-            ENCODER_STATISTICAL_POOLING,
-            ENCODER_ATTENTIVE_POOLING,
+            constants.ENCODER_STATISTICAL_POOLING,
+            constants.ENCODER_ATTENTIVE_POOLING,
         }:
             raise ValueError(
-                ERROR_UNKNOWN_ENCODER.format(encoder_type=encoder_type)
+                constants.ERROR_UNKNOWN_ENCODER.format(encoder_type=encoder_type)
             )
 
         self.inplanes = num_filters[0]
@@ -201,10 +178,10 @@ class ResNet(nn.Module):
         self.torchfb = nn.Sequential(
             PreEmphasis(),
             torchaudio.transforms.MelSpectrogram(
-                sample_rate=SAMPLE_RATE,
-                n_fft=FFT_SIZE,
-                win_length=WINDOW_LENGTH,
-                hop_length=HOP_LENGTH,
+                sample_rate=constants.SAMPLE_RATE,
+                n_fft=constants.FFT_SIZE,
+                win_length=constants.WINDOW_LENGTH,
+                hop_length=constants.HOP_LENGTH,
                 window_fn=torch.hamming_window,
                 n_mels=n_mels,
             ),
@@ -254,10 +231,10 @@ class ResNet(nn.Module):
         frequency_bins = (self.n_mels + 7) // 8
         frame_feature_size = num_filters[3] * block.expansion * frequency_bins
         self.attention = nn.Sequential(
-            nn.Conv1d(frame_feature_size, ATTENTION_HIDDEN_SIZE, kernel_size=1),
+            nn.Conv1d(frame_feature_size, constants.ATTENTION_HIDDEN_SIZE, kernel_size=1),
             nn.ReLU(),
-            nn.BatchNorm1d(ATTENTION_HIDDEN_SIZE),
-            nn.Conv1d(ATTENTION_HIDDEN_SIZE, frame_feature_size, kernel_size=1),
+            nn.BatchNorm1d(constants.ATTENTION_HIDDEN_SIZE),
+            nn.Conv1d(constants.ATTENTION_HIDDEN_SIZE, frame_feature_size, kernel_size=1),
             nn.Softmax(dim=2),
         )
         pooled_size = frame_feature_size * 2
@@ -312,7 +289,7 @@ class ResNet(nn.Module):
 
     def forward(self, audio):
         with torch.no_grad():
-            features = self.torchfb(audio.float()) + FEATURE_EPSILON
+            features = self.torchfb(audio.float()) + constants.FEATURE_EPSILON
             if self.log_input:
                 features = features.log()
             features = self.instancenorm(features).unsqueeze(1)
@@ -330,7 +307,7 @@ class ResNet(nn.Module):
             time_frames,
         )
 
-        if self.encoder_type == ENCODER_STATISTICAL_POOLING:
+        if self.encoder_type == constants.ENCODER_STATISTICAL_POOLING:
             mean = features.mean(dim=2)
             standard_deviation = features.std(dim=2, unbiased=False)
         else:
@@ -341,7 +318,7 @@ class ResNet(nn.Module):
                 dim=2,
             )
             variance = (second_moment - mean.square()).clamp_min(
-                STATISTICS_EPSILON
+                constants.STATISTICS_EPSILON
             )
             standard_deviation = torch.sqrt(variance)
 
@@ -378,10 +355,10 @@ def _validate_scheduler(scheduler):
     if scheduler is None:
         return
     if scheduler[1] not in {
-        SCHEDULER_STEP_EPOCH,
-        SCHEDULER_STEP_ITERATION,
+        constants.SCHEDULER_STEP_EPOCH,
+        constants.SCHEDULER_STEP_ITERATION,
     }:
-        raise ValueError(ERROR_SCHEDULER_MODE.format(mode=scheduler[1]))
+        raise ValueError(constants.ERROR_SCHEDULER_MODE.format(mode=scheduler[1]))
 
 
 def train_network(
@@ -402,8 +379,16 @@ def train_network(
 
     for data, data_label in train_loader:
         optimizer.zero_grad(set_to_none=True)
+        step = f"epoch {num_epoch}, batch {batch_count + 1}, lr={optimizer.param_groups[0]['lr']:.6g}"
+        if not torch.isfinite(data).all():
+            raise FloatingPointError(f"Non-finite audio: {step}")
         batch_loss, batch_accuracy = main_model(data, data_label)
+        if not torch.isfinite(batch_loss):
+            raise FloatingPointError(f"Non-finite loss: {step}")
         batch_loss.backward()
+        grad_norm = torch.nn.utils.clip_grad_norm_(main_model.parameters(), max_norm=5.0)
+        if not torch.isfinite(grad_norm):
+            raise FloatingPointError(f"Non-finite gradient norm: {step}")
         optimizer.step()
 
         current_examples = int(data_label.numel())
@@ -412,12 +397,12 @@ def train_network(
         total_loss += float(batch_loss.detach().cpu()) * current_examples
         total_accuracy += float(batch_accuracy.detach().cpu()) * current_examples
 
-        if scheduler is not None and scheduler[1] == SCHEDULER_STEP_ITERATION:
+        if scheduler is not None and scheduler[1] == constants.SCHEDULER_STEP_ITERATION:
             scheduler[0].step()
 
         if verbose:
             print(
-                TRAIN_BATCH_MESSAGE.format(
+                constants.TRAIN_BATCH_MESSAGE.format(
                     epoch=num_epoch,
                     batch=batch_count,
                     learning_rate=optimizer.param_groups[0]["lr"],
@@ -427,8 +412,8 @@ def train_network(
             )
 
     if batch_count == 0:
-        raise ValueError(ERROR_EMPTY_LOADER)
-    if scheduler is not None and scheduler[1] == SCHEDULER_STEP_EPOCH:
+        raise ValueError(constants.ERROR_EMPTY_LOADER)
+    if scheduler is not None and scheduler[1] == constants.SCHEDULER_STEP_EPOCH:
         scheduler[0].step()
     return total_loss / example_count, total_accuracy / example_count
 
@@ -451,5 +436,5 @@ def test_network(test_loader, main_model):
             total_accuracy += float(batch_accuracy.detach().cpu()) * current_examples
 
     if batch_count == 0:
-        raise ValueError(ERROR_EMPTY_LOADER)
+        raise ValueError(constants.ERROR_EMPTY_LOADER)
     return total_loss / example_count, total_accuracy / example_count

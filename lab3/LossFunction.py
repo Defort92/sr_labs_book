@@ -136,7 +136,8 @@ class AAMSoftmaxLoss(nn.Module):
         cosine = F.linear(F.normalize(x), F.normalize(self.weight))
         
         # cos(theta + m)
-        sine = torch.sqrt((1.0 - torch.mul(cosine, cosine)).clamp(0, 1))
+        # sqrt has an infinite derivative at zero for aligned vectors.
+        sine = (1.0 - cosine.square()).clamp_min(torch.finfo(cosine.dtype).eps).sqrt()
         phi = cosine*self.cos_m - sine*self.sin_m
 
         if self.easy_margin:

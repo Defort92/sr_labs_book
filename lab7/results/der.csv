@@ -1,0 +1,14 @@
+model,speakers,window,step,algorithm,clusters,noise,DER_percent
+baseline,3,2,0.5,agglo,3,0,13.518518518518519
+baseline,3,1,0.5,agglo,3,0,8.703703703703704
+baseline,3,3,0.5,agglo,3,0,15.555555555555555
+baseline,3,2,0.25,agglo,3,0,10.648148148148149
+baseline,3,2,1,agglo,3,0,14.074074074074074
+baseline,2,2,0.5,agglo,2,0,11.666666666666666
+baseline,5,2,0.5,agglo,5,0,14.888888888888891
+baseline,3,2,0.5,kmeans,3,0,12.592592592592593
+baseline,3,2,0.5,spectral,3,0,11.296296296296298
+baseline,3,2,0.5,dbscan_0.6_5,1,0,72.59259259259258
+baseline,3,2,0.5,dbscan_0.4_5,8,4,74.44444444444443
+baseline,3,2,0.5,dbscan_0.6_3,1,0,72.59259259259258
+lab3_aug_0028,3,2,0.5,agglo,3,0,13.518518518518519

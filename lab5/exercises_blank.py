@@ -85,7 +85,7 @@ def mean_embd_norm(test_embds, adapt_embds):
     
     return test_embds_adapted
 
-def s_norm(test_data, lines, adapt_data, N_s=200, eps=0.5):
+def s_norm(test_data, lines, adapt_data, N_s=200, eps=1e-6):
     """
     Function to perform s-normalization for scores with the snorm_data
     :param test_data: test embeddings
@@ -97,39 +97,30 @@ def s_norm(test_data, lines, adapt_data, N_s=200, eps=0.5):
     :return: snorm_scores - s-normalized scores
     """
     
-    scores_adapted = []
-    all_labels = []
-    all_trials = []
+    if N_s < 1 or not adapt_data:
+        raise ValueError("An impostor cohort and positive N_s are required")
+    trials = [line.split() for line in lines]
+    keys = sorted({key for _, a, b in trials for key in (a, b)})
+    index = {key: i for i, key in enumerate(keys)}
 
-    # Prepare lists of unique wavs from protocols
-    enroll_list = list(set(list([x.strip().split()[1] for x in lines])))
-    test_list   = list(set(list([x.strip().split()[2] for x in lines])))
-    adapt_list  = list(adapt_data.keys())
+    def unit(vectors):
+        return torch.nn.functional.normalize(torch.stack([x.reshape(-1) for x in vectors]), dim=1)
 
-    # Prepare entolls: save enroll embds in ndarray [num_wavs x emb_size]
-    E = []
-    for id, enr in enumerate(enroll_list):
-        E.append(test_data[enr].squeeze(0).numpy())
-    E = np.array(E)
+    data = unit(test_data[k] for k in keys)
+    cohort = unit(adapt_data.values())
+    # Вычисляем статистики один раз для каждой записи, ограничивая размер матрицы.
+    means, scales = [], []
+    for block in data.split(256):
+        top = (block @ cohort.T).topk(min(N_s, len(cohort))).values
+        means.append(top.mean(1))
+        scales.append(top.std(1, unbiased=False).clamp_min(eps))
+    mu, sigma = torch.cat(means), torch.cat(scales)
+    left = [index[a] for _, a, _ in trials]
+    right = [index[b] for _, _, b in trials]
+    raw = (data[left] * data[right]).sum(1)
+    scores = ((raw - mu[left]) / sigma[left] + (raw - mu[right]) / sigma[right]) / 2
+    return scores.tolist(), [int(y) for y, _, _ in trials], [a + " " + b for _, a, b in trials]
 
-    # Prepare tests: save test embds in ndarray [num_wavs x emb_size]
-    T = []
-    for id, tst in enumerate(test_list):
-        T.append(test_data[tst].squeeze(0).numpy())
-    T = np.array(T)
-
-    # Prepare adapt data: save adapt embds in ndarray [num_wavs x emb_size]
-    A = []
-    for id, a in enumerate(adapt_list):
-        A.append(adapt_data[a].squeeze(0).numpy())
-    A = np.array(A)
-    
-    ###########################################################
-    # Here is your code
-    
-    ###########################################################
-
-    return scores_adapted, all_labels, all_trials
 
 class CalibrationDataset(Dataset):
 
@@ -159,13 +150,8 @@ class LinearCalibrationModel(torch.nn.Module):
 
     def forward(self, x):
         
-        ###########################################################
-        # Here is your code
-            
-        ###########################################################
+        return self.calib_params(x.to(self.calib_params.weight))
 
-        return calib_x
-    
 class CalibrationLoss(nn.Module):
 
     def __init__(self, ptar=0.01):
@@ -181,19 +167,11 @@ class CalibrationLoss(nn.Module):
 
     def forward(self, target_llrs, nontarget_llrs):
 
-        def negative_log_sigmoid(lodds):
-            # Function to compute -log(sigmoid(log_odds))
-            
-            return torch.log1p(torch.exp(-lodds))
-        
-        loss_value = 0
-        
-        ###########################################################
-        # Here is your code
+        softplus = torch.nn.functional.softplus
+        miss = softplus(-target_llrs - self.alpha).mean()
+        false_alarm = softplus(nontarget_llrs + self.alpha).mean()
+        return self.ptar * miss + (1 - self.ptar) * false_alarm
 
-        ###########################################################
-
-        return loss_value
 
 def train_calibration(train_loader, model, criterion, optimizer, scheduler, num_epochs, verbose=False):
     # Function to train calibration model
@@ -206,11 +184,11 @@ def train_calibration(train_loader, model, criterion, optimizer, scheduler, num_
             tar_sc = batch_data[0]
             imp_sc = batch_data[1]
             
-            ###########################################################
-            # Here is your code
-            
-            ###########################################################
-                            
+            optimizer.zero_grad()
+            loss = criterion(model(tar_sc.reshape(-1, 1)), model(imp_sc.reshape(-1, 1)))
+            loss.backward()
+            optimizer.step()
+
         lr_value = optimizer.param_groups[0]['lr']
 
         if verbose:

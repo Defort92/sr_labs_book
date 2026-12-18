@@ -13,3 +13,4 @@ scikit-image
 tabulate
 intervaltree
 openai-whisper==20230314
+av>=14

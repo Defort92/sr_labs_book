@@ -109,7 +109,7 @@ from exercises_blank import (
     train_dataset_loader,
     train_network,
 )
-from load_save_pth import saveParameters
+from load_save_pth import resume_training, saveParameters
 from LossFunction import AAMSoftmaxLoss
 from Optimizer import SGDOptimizer
 from ResNetBlocks import BasicBlock
@@ -503,6 +503,13 @@ def train_full_model(train_list, validation_list, speaker_count, augment, device
         musan_path=str(MUSAN_PATH),
         rir_path=str(RIR_PATH),
     )
+    if augment:
+        sources = train_dataset.augment_wav
+        for category, files in sources.noise_files.items():
+            if not files:
+                raise FileNotFoundError(f"MUSAN ({category}): {MUSAN_PATH}")
+        if not sources.rir_files:
+            raise FileNotFoundError(f"RIR: {RIR_PATH}")
     validation_dataset = test_dataset_loader(
         validation_list,
         EVAL_MAX_FRAMES,
@@ -511,6 +518,7 @@ def train_full_model(train_list, validation_list, speaker_count, augment, device
     train_loader = DataLoader(
         train_dataset,
         batch_size=TRAIN_BATCH_SIZE,
+        drop_last=True,
         shuffle=True,
         num_workers=TRAIN_WORKERS,
         pin_memory=torch.cuda.is_available(),
@@ -538,7 +546,10 @@ def train_full_model(train_list, validation_list, speaker_count, augment, device
         DEFAULT_AUGMENTED_CHECKPOINT_DIR if augment else DEFAULT_CHECKPOINT_DIR
     )
     history = []
-    for epoch in range(MAX_EPOCHS):
+    start_epoch = resume_training(
+        model, optimizer, scheduler, checkpoint_dir, len(train_loader), MAX_EPOCHS
+    )
+    for epoch in range(start_epoch, MAX_EPOCHS):
         loss, accuracy = train_network(
             train_loader,
             model,
@@ -557,30 +568,16 @@ def train_full_model(train_list, validation_list, speaker_count, augment, device
                     accuracy=validation_accuracy,
                 )
             )
-            saveParameters(model, optimizer, scheduler, epoch, checkpoint_dir)
+        saveParameters(model, optimizer, scheduler, epoch, checkpoint_dir)
         history.append(record)
     return model, history
 
 
-def run_full(output_dir):
+def run_full(output_dir, variant="both"):
     """Выполнить полный эксперимент на VoxCeleb1."""
     output_dir.mkdir(parents=True, exist_ok=True)
     train_list, validation_list, test_list, speaker_count = build_protocol_lists()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    clean_model, clean_history = train_full_model(
-        train_list,
-        validation_list,
-        speaker_count,
-        augment=False,
-        device=device,
-    )
-    augmented_model, augmented_history = train_full_model(
-        train_list,
-        validation_list,
-        speaker_count,
-        augment=True,
-        device=device,
-    )
     test_dataset = test_dataset_loader(
         test_list,
         EVAL_MAX_FRAMES,
@@ -591,22 +588,23 @@ def run_full(output_dir):
         batch_size=EVAL_BATCH_SIZE,
         num_workers=EVAL_WORKERS,
     )
-    _, clean_accuracy = test_network(test_loader, clean_model)
-    _, augmented_accuracy = test_network(test_loader, augmented_model)
-    results = {
-        MODEL_WITHOUT_AUGMENTATION: clean_accuracy,
-        MODEL_WITH_AUGMENTATION: augmented_accuracy,
-    }
+    results = {}
+    histories = {}
+    for mode, name in (("aug", MODEL_WITH_AUGMENTATION), ("clean", MODEL_WITHOUT_AUGMENTATION)):
+        if variant not in ("both", mode):
+            continue
+        model, histories[name] = train_full_model(
+            train_list, validation_list, speaker_count, augment=mode == "aug", device=device
+        )
+        _, results[name] = test_network(test_loader, model)
+        del model
     summary = {
         SUMMARY_KEY_PARAMETERS: {
             "число_дикторов": speaker_count,
             "число_эпох": MAX_EPOCHS,
             "размер_эмбеддинга": EMBEDDING_SIZE,
         },
-        SUMMARY_KEY_HISTORY: {
-            MODEL_WITHOUT_AUGMENTATION: clean_history,
-            MODEL_WITH_AUGMENTATION: augmented_history,
-        },
+        SUMMARY_KEY_HISTORY: histories,
         SUMMARY_KEY_RESULTS: results,
     }
     write_summary(output_dir, summary)
@@ -627,6 +625,7 @@ def parse_arguments():
         help=CLI_OUTPUT_DIR_HELP,
     )
     parser.add_argument("--demo", action="store_true", help=CLI_DEMO_HELP)
+    parser.add_argument("--variant", choices=("aug", "clean", "both"), default="both")
     return parser.parse_args()
 
 
@@ -642,7 +641,7 @@ def main():
                 )
             )
         else:
-            run_full(arguments.output_dir)
+            run_full(arguments.output_dir, arguments.variant)
             print(
                 LAB_COMPLETE_MESSAGE.format(
                     path=arguments.output_dir.resolve()

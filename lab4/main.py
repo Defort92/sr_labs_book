@@ -397,22 +397,27 @@ def run_demo(output_dir):
     analyze_scores(all_scores, all_labels, output_dir, MODE_DEMO)
 
 
-def run_full(output_dir):
+def run_full(output_dir, checkpoint=None):
     for required_path in (
         DEFAULT_PROTOCOL_PATH,
         DEFAULT_VOXCELEB_DIR,
-        PRETRAINED_MODEL_PATH,
+        checkpoint or PRETRAINED_MODEL_PATH,
     ):
         if not required_path.exists():
             raise FileNotFoundError(ERROR_DATA_MISSING.format(path=required_path))
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = MainModel(
-        nOut=EMBEDDING_SIZE,
-        encoder_type=ENCODER_ATTENTIVE_STATISTICS_POOLING,
-        n_mels=MEL_FILTERS,
-    ).to(device)
-    model = load_model(model, [], DEFAULT_MODEL_DIR)
+    if checkpoint:
+        from lab3.encoder import load_encoder
+
+        model = load_encoder(checkpoint, device)
+    else:
+        model = MainModel(
+            nOut=EMBEDDING_SIZE,
+            encoder_type=ENCODER_ATTENTIVE_STATISTICS_POOLING,
+            n_mels=MEL_FILTERS,
+        ).to(device)
+        model = load_model(model, [], DEFAULT_MODEL_DIR)
     model.eval()
 
     with DEFAULT_PROTOCOL_PATH.open("r", encoding=TEXT_ENCODING) as protocol_file:
@@ -456,6 +461,7 @@ def parse_arguments():
         help=CLI_OUTPUT_DIR_HELP,
     )
     parser.add_argument("--demo", action="store_true", help=CLI_DEMO_HELP)
+    parser.add_argument("--checkpoint", type=Path, help="Lab 3 .pth")
     return parser.parse_args()
 
 
@@ -467,7 +473,7 @@ def main():
             run_demo(arguments.output_dir)
             print(DEMO_COMPLETE_MESSAGE.format(path=arguments.output_dir.resolve()))
         else:
-            run_full(arguments.output_dir)
+            run_full(arguments.output_dir, arguments.checkpoint)
             print(LAB_COMPLETE_MESSAGE.format(path=arguments.output_dir.resolve()))
     except FileNotFoundError as error:
         print(error, file=sys.stderr)

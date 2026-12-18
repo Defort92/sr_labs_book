@@ -7,14 +7,10 @@ import numpy as np
 import soundfile as sf
 from scipy import signal
 
-from constants import (
-    ERROR_AUDIO_EMPTY,
-    ERROR_NOISE_FILES_MISSING,
-    ERROR_RIR_FILES_MISSING,
-    NOISE_CATEGORY_MUSIC,
-    NOISE_CATEGORY_NOISE,
-    NOISE_CATEGORY_SPEECH,
-)
+if __package__:
+    from . import constants
+else:
+    import constants
 
 
 def loadWAV(filename, max_frames, evalmode=True, num_eval=10):
@@ -25,7 +21,7 @@ def loadWAV(filename, max_frames, evalmode=True, num_eval=10):
     if audio.ndim == 2:
         audio = audio.mean(axis=1)
     if audio.size == 0:
-        raise ValueError(ERROR_AUDIO_EMPTY.format(path=filename))
+        raise ValueError(constants.ERROR_AUDIO_EMPTY.format(path=filename))
 
     if audio.size <= maximum_audio_length:
         shortage = maximum_audio_length - audio.size + 1
@@ -59,19 +55,19 @@ class AugmentWAV:
         self.max_frames = max_frames
         self.max_audio = max_frames * 160 + 240
         self.noise_types = (
-            NOISE_CATEGORY_NOISE,
-            NOISE_CATEGORY_SPEECH,
-            NOISE_CATEGORY_MUSIC,
+            constants.NOISE_CATEGORY_NOISE,
+            constants.NOISE_CATEGORY_SPEECH,
+            constants.NOISE_CATEGORY_MUSIC,
         )
         self.noise_snr = {
-            NOISE_CATEGORY_NOISE: (0, 15),
-            NOISE_CATEGORY_SPEECH: (13, 20),
-            NOISE_CATEGORY_MUSIC: (5, 15),
+            constants.NOISE_CATEGORY_NOISE: (0, 15),
+            constants.NOISE_CATEGORY_SPEECH: (13, 20),
+            constants.NOISE_CATEGORY_MUSIC: (5, 15),
         }
         self.noise_count = {
-            NOISE_CATEGORY_NOISE: (1, 1),
-            NOISE_CATEGORY_SPEECH: (3, 7),
-            NOISE_CATEGORY_MUSIC: (1, 1),
+            constants.NOISE_CATEGORY_NOISE: (1, 1),
+            constants.NOISE_CATEGORY_SPEECH: (3, 7),
+            constants.NOISE_CATEGORY_MUSIC: (1, 1),
         }
         self.noise_files = {noise_type: [] for noise_type in self.noise_types}
         for file_path in Path(musan_path).rglob("*.wav"):
@@ -86,7 +82,7 @@ class AugmentWAV:
         available_files = self.noise_files.get(noise_category, [])
         if not available_files:
             raise FileNotFoundError(
-                ERROR_NOISE_FILES_MISSING.format(category=noise_category)
+                constants.ERROR_NOISE_FILES_MISSING.format(category=noise_category)
             )
         clean_db = 10.0 * np.log10(np.mean(audio**2) + 1e-4)
         minimum_count, maximum_count = self.noise_count[noise_category]
@@ -111,7 +107,7 @@ class AugmentWAV:
     def reverberate(self, audio):
         """Свернуть сигнал со случайным импульсным откликом помещения."""
         if not self.rir_files:
-            raise FileNotFoundError(ERROR_RIR_FILES_MISSING)
+            raise FileNotFoundError(constants.ERROR_RIR_FILES_MISSING)
         rir_file = random.choice(self.rir_files)
         impulse_response, _ = sf.read(rir_file, always_2d=False)
         impulse_response = np.asarray(impulse_response, dtype=np.float32)

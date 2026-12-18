@@ -26,12 +26,24 @@ from exercises_blank import (
     train_dataset_loader,
     train_network,
 )
-from LossFunction import SoftmaxLoss
+from LossFunction import AAMSoftmaxLoss, SoftmaxLoss
 from ResNetBlocks import BasicBlock
 
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
+
+
+class AngularLossTest(unittest.TestCase):
+    def test_aligned_vectors_have_finite_gradients(self):
+        criterion = AAMSoftmaxLoss(nOut=2, nClasses=2, margin=0.35, scale=32)
+        with torch.no_grad():
+            criterion.weight.copy_(torch.eye(2))
+        inputs = torch.eye(2, requires_grad=True)
+        loss, _ = criterion(inputs, torch.arange(2))
+        loss.backward()
+        self.assertTrue(torch.isfinite(inputs.grad).all())
+        self.assertTrue(torch.isfinite(criterion.weight.grad).all())
 
 
 class TinyEmbeddingModel(nn.Module):

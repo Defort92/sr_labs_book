@@ -458,6 +458,8 @@ def der(ref_turns, sys_turns, collar=0.0, ignore_overlaps=False, uem=None):
               ]
         if ignore_overlaps:
             cmd.append('-1')
+        if os.name == "nt":
+            cmd.insert(0, "perl")
         stdout = subprocess.check_output(cmd, stderr=subprocess.STDOUT)
     except subprocess.CalledProcessError as e:
         stdout = e.output
